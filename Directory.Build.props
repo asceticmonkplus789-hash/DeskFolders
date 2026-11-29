@@ -1,0 +1,10 @@
+<Project>
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- 允许在 Linux/macOS 上编译 Windows 桌面项目 -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <DebugType Condition="'$(PublishSingleFile)' == 'true'">none</DebugType>
+  </PropertyGroup>
+</Project>

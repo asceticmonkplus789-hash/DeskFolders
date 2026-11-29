@@ -1,0 +1,58 @@
+name: build
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Test
+        run: dotnet test tests/DeskFolders.Core.Tests -c Release
+
+      - name: Publish (self-contained single file)
+        run: dotnet publish src/DeskFolders -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o dist/self-contained
+
+      - name: Publish (framework-dependent)
+        run: dotnet publish src/DeskFolders -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist/framework-dependent
+
+      - name: Package
+        shell: pwsh
+        run: |
+          Compress-Archive -Path dist/self-contained/DeskFolders.exe -DestinationPath dist/DeskFolders-win-x64.zip
+          Compress-Archive -Path dist/framework-dependent/DeskFolders.exe -DestinationPath dist/DeskFolders-win-x64-framework-dependent.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeskFolders-win-x64
+          path: dist/*.zip
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: DeskFolders-win-x64
+          path: dist
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.zip
+          generate_release_notes: true

@@ -1,0 +1,171 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using DeskFolders.Interop;
+using DeskFolders.ViewModels;
+
+namespace DeskFolders.Views;
+
+/// <summary>桌面上的文件夹磁贴（折叠态）。</summary>
+public partial class FolderTileWindow : Window
+{
+    public const double TileWidth = 112;
+    public const double TileHeight = 136;
+
+    private readonly AppController _controller;
+    private readonly DesktopAttacher _attacher;
+    private Point? _mouseDown;
+    private bool _moved;
+
+    internal FolderTileWindow(AppController controller, FolderGroupViewModel group)
+    {
+        _controller = controller;
+        Group = group;
+        InitializeComponent();
+        DataContext = group;
+        Left = group.Model.X;
+        Top = group.Model.Y;
+
+        _attacher = new DesktopAttacher(this);
+        _attacher.ExplorerRestarted += (_, _) => _controller.OnExplorerRestarted();
+    }
+
+    public FolderGroupViewModel Group { get; }
+
+    /// <summary>由程序主动关闭（删除分组 / 退出），而不是被系统销毁。</summary>
+    public bool ClosingByApp { get; set; }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        _attacher.Attach();
+    }
+
+    public void Reattach() => _attacher.Reattach();
+
+    // ------------------------------------------------------------------ 点击 / 拖动位置
+
+    protected override void OnMouseEnter(MouseEventArgs e)
+    {
+        base.OnMouseEnter(e);
+        TileBorder.Background = (System.Windows.Media.Brush)FindResource("TileBackgroundHover");
+    }
+
+    protected override void OnMouseLeave(MouseEventArgs e)
+    {
+        base.OnMouseLeave(e);
+        TileBorder.Background = (System.Windows.Media.Brush)FindResource("TileBackground");
+    }
+
+    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
+    {
+        base.OnMouseLeftButtonDown(e);
+        _mouseDown = e.GetPosition(this);
+        _moved = false;
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (_mouseDown is not { } start || e.LeftButton != MouseButtonState.Pressed || _controller.LockLayout) return;
+
+        var delta = e.GetPosition(this) - start;
+        if (Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+
+        _moved = true;
+        _mouseDown = null;
+        DragMove(); // 阻塞直到松开鼠标
+        _controller.UpdatePosition(Group, Left, Top);
+    }
+
+    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
+    {
+        base.OnMouseLeftButtonUp(e);
+        var wasClick = _mouseDown is not null && !_moved;
+        _mouseDown = null;
+        if (wasClick) _controller.OpenGroup(Group);
+    }
+
+    // ------------------------------------------------------------------ 拖放添加
+
+    protected override void OnDragEnter(DragEventArgs e)
+    {
+        base.OnDragEnter(e);
+        UpdateDragEffects(e);
+    }
+
+    protected override void OnDragOver(DragEventArgs e)
+    {
+        base.OnDragOver(e);
+        UpdateDragEffects(e);
+    }
+
+    protected override void OnDragLeave(DragEventArgs e)
+    {
+        base.OnDragLeave(e);
+        SetDropHighlight(false);
+    }
+
+    protected override void OnDrop(DragEventArgs e)
+    {
+        base.OnDrop(e);
+        SetDropHighlight(false);
+
+        if (AppController.GetDraggedEntry(e.Data) is { } entry)
+        {
+            _controller.MoveEntry(entry, Group);
+        }
+        else if (AppController.GetDroppedFiles(e.Data) is { } files)
+        {
+            _controller.AddPaths(Group, files);
+        }
+        e.Handled = true;
+    }
+
+    private void UpdateDragEffects(DragEventArgs e)
+    {
+        if (AppController.GetDraggedEntry(e.Data) is { } entry)
+            e.Effects = Group.Items.Contains(entry) ? DragDropEffects.None : DragDropEffects.Move;
+        else if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            e.Effects = AppController.ChooseFileDropEffect(e.AllowedEffects);
+        else
+            e.Effects = DragDropEffects.None;
+
+        SetDropHighlight(e.Effects != DragDropEffects.None);
+        e.Handled = true;
+    }
+
+    private void SetDropHighlight(bool on)
+    {
+        TileBorder.BorderBrush = (System.Windows.Media.Brush)FindResource(on ? "DropHighlight" : "TileBorder");
+        TileBorder.BorderThickness = new Thickness(on ? 2.5 : 1.5);
+    }
+
+    // ------------------------------------------------------------------ 右键菜单
+
+    private void TileMenu_Opened(object sender, RoutedEventArgs e)
+    {
+        LockMenu.IsChecked = _controller.LockLayout;
+        foreach (var item in ColumnsMenu.Items.OfType<MenuItem>())
+        {
+            item.IsCheckable = true;
+            item.IsChecked = item.Tag is string s && int.TryParse(s, out var n) && n == Group.Columns;
+        }
+    }
+
+    private void Open_Click(object sender, RoutedEventArgs e) => _controller.OpenGroup(Group);
+
+    private void Rename_Click(object sender, RoutedEventArgs e) => _controller.RenameGroup(Group);
+
+    private void Columns_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { Tag: string s } && int.TryParse(s, out var n)) Group.Columns = n;
+    }
+
+    private void Delete_Click(object sender, RoutedEventArgs e) => _controller.DeleteGroup(Group);
+
+    private void NewGroup_Click(object sender, RoutedEventArgs e) => _controller.NewGroup();
+
+    private void Lock_Click(object sender, RoutedEventArgs e) => _controller.LockLayout = LockMenu.IsChecked;
+}
