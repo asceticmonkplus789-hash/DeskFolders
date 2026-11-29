@@ -143,6 +143,11 @@ git push origin v1.0.0
 - 不使用 `Imaging.CreateBitmapSourceFromHBitmap`（会丢失 alpha），而是用 `GetDIBits` 拷贝像素；根据"颜色分量是否都不大于 alpha"自动判断是否为预乘 alpha。
 - 缓存：内存字典 + `%APPDATA%\DeskFolders\icons\{SHA1(路径|尺寸|修改时间)}.png`。
 
+### 显示器布局
+
+- 收到 `SystemEvents.DisplaySettingsChanged` 后在 WPF UI 线程关闭已展开的面板，并检查所有可见磁贴的位置。
+- 磁贴首次显示、从托盘重新显示或显示配置变化时，用 Win32 的窗口像素矩形和最近显示器的工作区限制位置。调整时保持窗口层级和焦点，位置变化后保存配置。
+
 ### 数据与保存
 
 - `ConfigStore.ScheduleSave` 在 UI 线程上立即序列化，500 ms 防抖后由后台线程写盘；先写 `.tmp` 再 `File.Move(overwrite)`。退出时 `Dispose` 会同步写盘。

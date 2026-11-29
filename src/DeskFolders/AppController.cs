@@ -7,6 +7,7 @@ using DeskFolders.Core.Services;
 using DeskFolders.Services;
 using DeskFolders.ViewModels;
 using DeskFolders.Views;
+using Microsoft.Win32;
 using CoreRect = DeskFolders.Core.Services.Rect;
 
 namespace DeskFolders;
@@ -66,6 +67,7 @@ internal sealed class AppController : IDisposable
             CreateTile(g);
 
         _tray = new TrayIconService(this);
+        SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
 
         try { AutoStartService.RefreshPathIfEnabled(); }
         catch (Exception ex) { AppPaths.LogError("刷新自启路径失败", ex); }
@@ -99,6 +101,7 @@ internal sealed class AppController : IDisposable
         if (_disposed) return;
         _disposed = true;
         _shuttingDown = true;
+        SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         try { _store.Save(_config); }
         catch (Exception ex) { AppPaths.LogError("退出时保存配置失败", ex); }
         _store.Dispose();
@@ -168,9 +171,24 @@ internal sealed class AppController : IDisposable
 
     public void UpdatePosition(FolderGroupViewModel group, double left, double top)
     {
-        group.Model.X = Math.Round(left);
-        group.Model.Y = Math.Round(top);
+        var x = Math.Round(left);
+        var y = Math.Round(top);
+        if (group.Model.X == x && group.Model.Y == y) return;
+
+        group.Model.X = x;
+        group.Model.Y = y;
         Save();
+    }
+
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+        {
+            if (_shuttingDown) return;
+
+            _popup?.Close();
+            foreach (var tile in _tiles.Values) tile.KeepInWorkingArea();
+        });
     }
 
     public void SetHideAll(bool hide)
@@ -184,6 +202,7 @@ internal sealed class AppController : IDisposable
             {
                 tile.Show();
                 tile.Reattach();
+                tile.KeepInWorkingArea();
             }
         }
         Save();
