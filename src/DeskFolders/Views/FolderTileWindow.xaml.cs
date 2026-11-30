@@ -1,8 +1,12 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
+using DeskFolders.Core.Services;
 using DeskFolders.Interop;
 using DeskFolders.ViewModels;
+using CoreRect = DeskFolders.Core.Services.Rect;
+using Forms = System.Windows.Forms;
 
 namespace DeskFolders.Views;
 
@@ -28,6 +32,7 @@ public partial class FolderTileWindow : Window
 
         _attacher = new DesktopAttacher(this);
         _attacher.ExplorerRestarted += (_, _) => _controller.OnExplorerRestarted();
+        Loaded += (_, _) => KeepInWorkingArea();
     }
 
     public FolderGroupViewModel Group { get; }
@@ -42,6 +47,26 @@ public partial class FolderTileWindow : Window
     }
 
     public void Reattach() => _attacher.Reattach();
+
+    internal void KeepInWorkingArea()
+    {
+        if (!IsVisible) return;
+
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero || !NativeMethods.GetWindowRect(hwnd, out var rect)) return;
+
+        // 窗口矩形和显示器工作区使用同一套屏幕像素坐标，避免用当前 DPI 换算整个桌面。
+        // 原显示器断开时，FromHandle 会返回最近的可用显示器。
+        var area = Forms.Screen.FromHandle(hwnd).WorkingArea;
+        var (x, y) = LayoutHelper.Clamp(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top,
+            new CoreRect(area.Left, area.Top, area.Width, area.Height));
+        if ((x != rect.Left || y != rect.Top) &&
+            !NativeMethods.SetWindowPos(hwnd, IntPtr.Zero, (int)x, (int)y, 0, 0,
+                NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE))
+            return;
+
+        _controller.UpdatePosition(Group, Left, Top);
+    }
 
     // ------------------------------------------------------------------ 点击 / 拖动位置
 
