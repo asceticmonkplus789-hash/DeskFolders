@@ -53,6 +53,19 @@ internal sealed class DesktopAttacher
         return progman != IntPtr.Zero;
     }
 
+    /// <summary>
+    /// 所有者是否仍是当前的 Progman。资源管理器重启后旧 Progman 被销毁、新 Progman 句柄不同，此时返回 false。
+    /// </summary>
+    public bool IsAttached
+    {
+        get
+        {
+            if (_hwnd == IntPtr.Zero) return false;
+            var progman = FindWindow("Progman", null);
+            return progman != IntPtr.Zero && GetWindow(_hwnd, GW_OWNER) == progman;
+        }
+    }
+
     public void SendToBottom()
     {
         if (_hwnd == IntPtr.Zero) return;

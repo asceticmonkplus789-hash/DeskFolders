@@ -46,7 +46,11 @@ public partial class FolderTileWindow : Window
         _attacher.Attach();
     }
 
-    public void Reattach() => _attacher.Reattach();
+    /// <summary>重新挂到当前的桌面窗口上，返回是否找到了桌面。</summary>
+    public bool Reattach() => _attacher.Reattach();
+
+    /// <summary>当前是否挂在现存的桌面窗口（Progman）上。</summary>
+    internal bool IsAttachedToDesktop => _attacher.IsAttached;
 
     internal void KeepInWorkingArea()
     {

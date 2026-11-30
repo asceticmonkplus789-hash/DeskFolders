@@ -20,23 +20,40 @@ internal sealed class AppController : IDisposable
 
     private const int MaxTileRecreations = 20;
 
+    /// <summary>资源管理器重启后每秒尝试重新挂接一次，最多尝试的次数（约 30 秒）。</summary>
+    private const int MaxReattachAttempts = 30;
+
     private readonly ConfigStore _store = new(AppPaths.DataDirectory);
     private readonly Dictionary<FolderGroupViewModel, FolderTileWindow> _tiles = new();
     private readonly DispatcherTimer _explorerRestartTimer;
+    private readonly DispatcherTimer _attachWatchdog;
     private AppConfig _config = AppConfig.CreateDefault();
     private FolderPopupWindow? _popup;
     private TrayIconService? _tray;
     private bool _shuttingDown;
     private bool _disposed;
     private int _tileRecreations;
+    private int _reattachAttempts;
 
     public AppController()
     {
-        _explorerRestartTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
+        // 资源管理器重启后，新的 Progman 可能要过几秒才出现，所以每秒重试直到全部挂上
+        _explorerRestartTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _explorerRestartTimer.Tick += (_, _) =>
         {
-            _explorerRestartTimer.Stop();
-            foreach (var tile in _tiles.Values) tile.Reattach();
+            if (ReattachVisibleTiles() || ++_reattachAttempts >= MaxReattachAttempts)
+                _explorerRestartTimer.Stop();
+        };
+
+        // 看门狗：即使没收到 TaskbarCreated（例如资源管理器崩溃），也能在 10 秒内重新挂到新的桌面上
+        _attachWatchdog = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
+        _attachWatchdog.Tick += (_, _) =>
+        {
+            if (_shuttingDown || _explorerRestartTimer.IsEnabled) return;
+            foreach (var tile in _tiles.Values)
+            {
+                if (tile.IsVisible && !tile.IsAttachedToDesktop) tile.Reattach();
+            }
         };
     }
 
@@ -68,6 +85,7 @@ internal sealed class AppController : IDisposable
 
         _tray = new TrayIconService(this);
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+        _attachWatchdog.Start();
 
         try { AutoStartService.RefreshPathIfEnabled(); }
         catch (Exception ex) { AppPaths.LogError("刷新自启路径失败", ex); }
@@ -102,6 +120,8 @@ internal sealed class AppController : IDisposable
         _disposed = true;
         _shuttingDown = true;
         SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+        _attachWatchdog.Stop();
+        _explorerRestartTimer.Stop();
         try { _store.Save(_config); }
         catch (Exception ex) { AppPaths.LogError("退出时保存配置失败", ex); }
         _store.Dispose();
@@ -165,8 +185,21 @@ internal sealed class AppController : IDisposable
 
     public void OnExplorerRestarted()
     {
+        _reattachAttempts = 0;
         _explorerRestartTimer.Stop();
         _explorerRestartTimer.Start();
+    }
+
+    /// <summary>重新挂接所有可见磁贴。返回是否全部挂接成功（隐藏的磁贴在重新显示时会自行挂接）。</summary>
+    private bool ReattachVisibleTiles()
+    {
+        var allAttached = true;
+        foreach (var tile in _tiles.Values)
+        {
+            if (!tile.IsVisible) continue;
+            if (!tile.Reattach()) allAttached = false;
+        }
+        return allAttached;
     }
 
     public void UpdatePosition(FolderGroupViewModel group, double left, double top)

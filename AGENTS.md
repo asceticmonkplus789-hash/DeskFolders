@@ -14,11 +14,13 @@ DeskFolders 是一个 Windows 桌面工具：在桌面上放置类似手机文�
 
 - 全部代码可以编译，`DeskFolders.Core` 的 18 个单元测试通过，GitHub Actions 在 Windows 上构建通过。
 - 已在 Windows（26H2，单屏 150% 缩放）上确认程序能启动、磁贴能正常加载（PR #1）。
-- 下面的"手动验证清单"**还没有完整跑过**。风险最高、最需要验证的点：
-  1. 按 Win+D（显示桌面）后磁贴是否仍可见 —— `src/DeskFolders/Interop/DesktopAttacher.cs`
-  2. 图标透明边缘是否正确（无黑边 / 白边）—— `src/DeskFolders/Services/IconService.cs` 中 `FromHBitmapWithAlpha`
-  3. 资源管理器重启后磁贴能否恢复 —— `DesktopAttacher` 的 `TaskbarCreated` 处理和 `AppController.OnTileClosed`
-  4. 多显示器拔插后磁贴是否移回可用屏幕并保存位置 —— `FolderTileWindow.KeepInWorkingArea`
+- 用户实测结果：
+  - **Win+D：通过**，磁贴一直可见。
+  - **重启资源管理器：磁贴能保留**。资源管理器退出期间屏幕会黑几秒（壁纸由资源管理器绘制，属正常现象），磁贴留在黑屏上是预期行为，之后桌面恢复、磁贴仍在。已加固重新挂接逻辑（每秒重试 + 看门狗），**恢复后再按 Win+D 仍需复测**。
+- 下面的"手动验证清单"**还没有完整跑过**。仍待验证的风险点：
+  1. 图标透明边缘是否正确（无黑边 / 白边）—— `src/DeskFolders/Services/IconService.cs` 中 `FromHBitmapWithAlpha`
+  2. 资源管理器重启、桌面恢复后，磁贴是否重新挂到新的桌面（再按 Win+D 仍可见、仍在其他窗口下方）—— `DesktopAttacher.IsAttached` / `AppController` 中的重试与看门狗
+  3. 多显示器拔插后磁贴是否移回可用屏幕并保存位置 —— `FolderTileWindow.KeepInWorkingArea`
 
 ## 目录结构
 
@@ -134,7 +136,9 @@ git push origin v1.0.0
 - 加上 `WS_EX_TOOLWINDOW`、去掉 `WS_EX_APPWINDOW`：不出现在任务栏 / Alt+Tab。
 - 用 `SetWindowLongPtr(GWLP_HWNDPARENT)` 把**所有者**设为 `Progman`：Win+D 会把桌面提到前面，它拥有的窗口也跟着显示。
 - 钩住 `WM_WINDOWPOSCHANGING`，把 `hwndInsertAfter` 改成 `HWND_BOTTOM`，始终在其他窗口之下；桌面（`Progman` / `WorkerW`）处于前台时不干预。
-- 收到 `TaskbarCreated` 广播（资源管理器重启）时，延迟 1.5 秒后重新设置所有者。磁贴窗口如果被系统销毁，`AppController.OnTileClosed` 会在 2 秒后重建（最多 20 次）。
+- 收到 `TaskbarCreated` 广播（资源管理器重启）后，每秒对所有可见磁贴调用 `Reattach()`，直到都找到新的 Progman 为止（最多 30 秒）。
+- 看门狗：每 10 秒检查一次 `DesktopAttacher.IsAttached`（`GetWindow(GW_OWNER)` 是否等于当前 Progman），没挂上的就重新挂接。用于资源管理器崩溃后没发出 `TaskbarCreated` 等情况。
+- 磁贴窗口如果被系统销毁，`AppController.OnTileClosed` 会在 2 秒后重建（最多 20 次）。实测中资源管理器重启时磁贴没有被销毁。
 
 **如果 Win+D 后磁贴消失**，备选方案是把窗口 `SetParent` 到桌面的 `WorkerW`（Windows 11 24H2 起，`SHELLDLL_DefView` 和 `WorkerW` 都在 `Progman` 下面，需要分别处理）。注意：子窗口形式的分层窗口（`AllowsTransparency=True`）需要 manifest 声明 Windows 8 及以上（已声明 Win10）。
 
