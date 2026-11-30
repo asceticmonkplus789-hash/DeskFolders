@@ -12,12 +12,13 @@ DeskFolders 是一个 Windows 桌面工具：在桌面上放置类似手机文�
 
 ## 当前状态
 
-- 全部代码可以编译，`DeskFolders.Core` 的 18 个单元测试通过。
-- 代码是在 Linux 上交叉编译的，**还没有在 Windows 上实际运行过**。界面与 Win32 互操作部分需要在 Windows 上按下面的"手动验证清单"测试。
-- 风险最高、最需要验证的点：
+- 全部代码可以编译，`DeskFolders.Core` 的 18 个单元测试通过，GitHub Actions 在 Windows 上构建通过。
+- 已在 Windows（26H2，单屏 150% 缩放）上确认程序能启动、磁贴能正常加载（PR #1）。
+- 下面的"手动验证清单"**还没有完整跑过**。风险最高、最需要验证的点：
   1. 按 Win+D（显示桌面）后磁贴是否仍可见 —— `src/DeskFolders/Interop/DesktopAttacher.cs`
   2. 图标透明边缘是否正确（无黑边 / 白边）—— `src/DeskFolders/Services/IconService.cs` 中 `FromHBitmapWithAlpha`
   3. 资源管理器重启后磁贴能否恢复 —— `DesktopAttacher` 的 `TaskbarCreated` 处理和 `AppController.OnTileClosed`
+  4. 多显示器拔插后磁贴是否移回可用屏幕并保存位置 —— `FolderTileWindow.KeepInWorkingArea`
 
 ## 目录结构
 
@@ -146,7 +147,7 @@ git push origin v1.0.0
 ### 显示器布局
 
 - 收到 `SystemEvents.DisplaySettingsChanged` 后在 WPF UI 线程关闭已展开的面板，并检查所有可见磁贴的位置。
-- 磁贴首次显示、从托盘重新显示或显示配置变化时，用 Win32 的窗口像素矩形和最近显示器的工作区限制位置。调整时保持窗口层级和焦点，位置变化后保存配置。
+- 磁贴首次显示、从托盘重新显示、拖动结束或显示配置变化时，用 Win32 的窗口像素矩形和最近显示器的工作区限制位置。调整时保持窗口层级和焦点，位置变化后保存配置。
 
 ### 数据与保存
 

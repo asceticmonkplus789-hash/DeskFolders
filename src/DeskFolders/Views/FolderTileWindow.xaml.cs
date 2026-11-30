@@ -101,7 +101,8 @@ public partial class FolderTileWindow : Window
         _moved = true;
         _mouseDown = null;
         DragMove(); // 阻塞直到松开鼠标
-        _controller.UpdatePosition(Group, Left, Top);
+        // 拖出屏幕边缘或拖到任务栏下方时弹回工作区，并保存位置
+        KeepInWorkingArea();
     }
 
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
